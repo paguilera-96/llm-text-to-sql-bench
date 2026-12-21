@@ -28,7 +28,15 @@ class LLMError(RuntimeError):
 
 def _post(url: str, headers: dict, body: dict, retries: int = 4, timeout: int = 120) -> dict:
     for attempt in range(retries + 1):
-        r = requests.post(url, headers=headers, json=body, timeout=timeout)
+        try:
+            r = requests.post(url, headers=headers, json=body, timeout=timeout)
+        except (requests.Timeout, requests.ConnectionError) as e:
+            # A slow or dropped connection is retried like a 5xx; if it persists it is
+            # recorded as a failed call instead of stopping the whole run.
+            if attempt < retries:
+                time.sleep(min(60, 2 ** attempt * 2))
+                continue
+            raise LLMError(f"{type(e).__name__}: {e}") from e
         if r.status_code == 200:
             return r.json()
         if r.status_code in (429, 500, 502, 503, 529) and attempt < retries:

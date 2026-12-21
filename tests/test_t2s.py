@@ -72,3 +72,24 @@ def test_missing_key_is_recorded_not_crashing(tmp_path, db, monkeypatch):
     run([{"label": "m", "provider": "mistral", "model": "x"}], str(out), only=["q01"], conditions=["schema"], db=db)
     rec = json.loads(open(out).readline())
     assert rec["correct"] is False and "MISTRAL_API_KEY" in rec["error"]
+
+
+def test_timeout_is_retried_then_recorded_not_crashing(tmp_path, db, monkeypatch):
+    import requests
+
+    from t2s import llm
+
+    calls = []
+
+    def slow(*a, **k):
+        calls.append(1)
+        raise requests.exceptions.ReadTimeout("read timed out")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(llm.requests, "post", slow)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    out = tmp_path / "t.jsonl"
+    run([{"label": "g", "provider": "gemini", "model": "x"}], str(out), only=["q01"], conditions=["schema"], db=db)
+    rec = json.loads(open(out, encoding="utf-8").readline())
+    assert len(calls) == 5
+    assert rec["correct"] is False and "ReadTimeout" in rec["error"]
