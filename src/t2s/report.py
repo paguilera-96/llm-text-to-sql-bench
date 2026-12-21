@@ -16,8 +16,8 @@ import yaml
 
 
 def summarise(path: str, config: str = "config/models.yaml") -> str:
-    recs = [json.loads(line) for line in open(path)]
-    cfg = yaml.safe_load(open(config))
+    recs = [json.loads(line) for line in open(path, encoding="utf-8")]
+    cfg = yaml.safe_load(open(config, encoding="utf-8"))
     price = {m["label"]: (m.get("price_in"), m.get("price_out")) for m in cfg["models"]}
     groups = defaultdict(list)
     for r in recs:
@@ -64,11 +64,11 @@ def main() -> None:
     path = sys.argv[1]
     table = summarise(path)
     print(table)
-    Path("results/summary.md").write_text(table + "\n")
+    Path("results/summary.md").write_text(table + "\n", encoding="utf-8")
     readme = Path("README.md")
-    s = readme.read_text()
+    s = readme.read_text(encoding="utf-8")
     s = re.sub(r"(<!-- results:start -->\n).*?(\n<!-- results:end -->)", lambda m: m[1] + table + m[2], s, flags=re.S)
-    readme.write_text(s)
+    readme.write_text(s, encoding="utf-8")
 
 
 if __name__ == "__main__":

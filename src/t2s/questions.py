@@ -1,9 +1,14 @@
-"""Benchmark questions with gold SQL.
+"""Benchmark questions with gold SQL (question set v2).
 
 `definitions=True` marks questions whose correct answer depends on the business
 definitions (net revenue, counted orders, real customers). In the "schema only"
 condition the model is not told those definitions, which is the point: it measures
 how much a written definitions layer changes the answer.
+
+v2 (21 Dec 2026): explicit questions now say "test accounts included" and "of any status"
+wherever the gold query counts them. In v1 the definitions ("exclude test accounts
+everywhere") made some explicit questions ambiguous, and a model that followed the
+definitions was wrongly marked as failing.
 """
 
 from __future__ import annotations
@@ -43,32 +48,35 @@ QUESTIONS: list[Q] = [
       "SELECT COUNT(*) FROM customers WHERE is_test = 1"),
     Q("q04", "lookup", "Which country has the most customer accounts, counting test accounts too?",
       "SELECT country FROM customers GROUP BY country ORDER BY COUNT(*) DESC LIMIT 1"),
-    Q("q05", "lookup", "How many rows in the orders table have status 'cancelled'?",
+    Q("q05", "lookup", "How many rows in the orders table have status 'cancelled', test accounts included?",
       "SELECT COUNT(*) FROM orders WHERE status = 'cancelled'"),
     Q("q06", "lookup", "What is the list price of the Burr grinder, in CHF?",
       "SELECT list_price_cents / 100.0 FROM products WHERE name = 'Burr grinder'"),
     # --- joins
     Q("q07", "join", "How many orders, of any status and including test accounts, were placed by customers in Italy?",
       "SELECT COUNT(*) FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE c.country = 'IT'"),
-    Q("q08", "join", "For each product category, how many rows are there in order_items?",
+    Q("q08", "join", "For each product category, how many rows are there in order_items (all orders of any status, test accounts included)?",
       "SELECT p.category, COUNT(*) FROM order_items oi JOIN products p ON p.product_id = oi.product_id "
       "GROUP BY p.category"),
     Q("q09", "join", "Which product has the highest total ordered quantity across all rows of order_items "
       "(ignoring order status, returns and test accounts)? Give its name.",
       "SELECT p.name FROM order_items oi JOIN products p ON p.product_id = oi.product_id "
       "GROUP BY p.product_id ORDER BY SUM(oi.quantity) DESC LIMIT 1"),
-    Q("q10", "join", "How many distinct customer accounts have at least one row in the orders table?",
+    Q("q10", "join", "How many distinct customer accounts, test accounts included, have at least one row in the orders table, of any status?",
       "SELECT COUNT(DISTINCT customer_id) FROM orders"),
-    Q("q11", "join", "Which 3 customer_ids have the most rows in the orders table? Break ties by the lower "
-      "customer_id first. Return the ids in rank order.",
+    Q("q11", "join", "Which 3 customer_ids have the most rows in the orders table, counting every status and "
+      "test accounts too? Break ties by the lower customer_id first. Return the ids in rank order.",
       "SELECT customer_id FROM orders GROUP BY customer_id ORDER BY COUNT(*) DESC, customer_id LIMIT 3",
       ordered=True),
     # --- time
-    Q("q12", "time", "How many rows in the orders table have an order_date in March 2026?",
+    Q("q12", "time", "How many rows in the orders table, of any status and including test accounts, have an "
+      "order_date in March 2026?",
       "SELECT COUNT(*) FROM orders WHERE order_date BETWEEN '2026-03-01' AND '2026-03-31'"),
-    Q("q13", "time", "For each year, how many rows are in the orders table? Return year and count, ordered by year.",
+    Q("q13", "time", "For each year, how many rows are in the orders table, of any status and including test "
+      "accounts? Return year and count, ordered by year.",
       "SELECT strftime('%Y', order_date), COUNT(*) FROM orders GROUP BY 1 ORDER BY 1", ordered=True),
-    Q("q14", "time", "Which month of 2025, as YYYY-MM, has the most rows in the orders table?",
+    Q("q14", "time", "Which month of 2025, as YYYY-MM, has the most rows in the orders table, of any status and "
+      "including test accounts?",
       "SELECT strftime('%Y-%m', order_date) m FROM orders WHERE order_date LIKE '2025-%' "
       "GROUP BY m ORDER BY COUNT(*) DESC LIMIT 1"),
     Q("q15", "time", "How many customer accounts, test accounts included, signed up in 2025?",

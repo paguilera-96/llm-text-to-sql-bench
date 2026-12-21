@@ -38,12 +38,12 @@ def run(models: list[dict], out: str, repeats: int = 1, conditions: list[str] = 
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     done = set()
     if os.path.exists(out):
-        for line in open(out):
+        for line in open(out, encoding="utf-8"):
             r = json.loads(line)
             done.add((r["label"], r["condition"], r["qid"], r["repeat"]))
     gold = {q.id: run_readonly(db, q.gold)[0] for q in QUESTIONS}
     n = 0
-    with open(out, "a") as f:
+    with open(out, "a", encoding="utf-8") as f:
         for m in models:
             for cond in conditions:
                 for q in QUESTIONS:
@@ -84,7 +84,7 @@ def main() -> None:
     ap.add_argument("--only", nargs="*", help="question ids, for a quick smoke test")
     ap.add_argument("--temperature", type=float, default=0.0)
     a = ap.parse_args()
-    cfg = yaml.safe_load(open(a.config))
+    cfg = yaml.safe_load(open(a.config, encoding="utf-8"))
     models = [m for m in cfg["models"] if not a.models or m["label"] in a.models]
     print(f"{run(models, a.out, a.repeats, only=a.only, temperature=a.temperature)} calls written to {a.out}")
 
