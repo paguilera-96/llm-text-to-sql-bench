@@ -1,0 +1,86 @@
+# llm-text-to-sql-bench
+
+How well do current LLMs turn business questions into SQL, and how much does a written
+layer of **business definitions** change the answer?
+
+Each model gets 30 questions about a small online-shop database. Every generated query is
+**executed** (read-only) and its result compared with the result of a gold query, not with
+the SQL text. Each question runs in two conditions:
+
+- **schema**: the model sees only the `CREATE TABLE` statements;
+- **schema+definitions**: the model also sees the company's definitions. Revenue is net of
+  cancellations and returns and converted to CHF, test accounts are excluded, and so on.
+
+The questions come in two kinds. 15 are **explicit** (*"How many rows in orders have status
+'cancelled'?"*). 15 are **business** questions whose correct answer depends on the
+definitions (*"What was the total revenue in 2025?"*). It is a small-scale version of
+the question in my paper *The Semantic Layer as a Computation Contract*.
+
+## Why the definitions matter, before any LLM is involved
+
+The database has the traps a real warehouse has: cancelled orders stay in `orders`, internal
+test accounts place orders, returns live in their own table, and orders are in CHF and EUR.
+These are the answers a reasonable query that ignores them returns, against the official ones
+(computed by `tests/`, no model involved):
+
+| Question | Naive query | Official definition | Off by |
+|---|---|---|---|
+| Total revenue 2025 | 41,266.45 | 30,187.32 CHF | +36.7 % |
+| Orders in 2025 | 239 | 198 | +20.7 % |
+| Customers who ordered in 2026 | 166 | 148 | +12.2 % |
+| Average order value 2025 | 172.66 | 152.46 CHF | +13.2 % |
+| Customers with more than 3 orders | 72 | 42 | +71.4 % |
+
+Every one of those naive queries is valid SQL. A model can be "right" about SQL and still
+wrong about the business.
+
+## Results
+
+<!-- results:start -->
+*Not run yet.* Results appear here after `python -m t2s.report` (see below).
+<!-- results:end -->
+
+## Run it
+
+```bash
+pip install -e ".[dev]"
+pytest -q                                   # offline: evaluator, gold queries, resume logic
+
+export ANTHROPIC_API_KEY=...  MISTRAL_API_KEY=...  GEMINI_API_KEY=...
+# 1. check model names and prices in config/models.yaml (they change often)
+# 2. smoke test: 2 questions, 1 model
+python -m t2s.run --models claude-haiku --only q01 q16 --out results/runs/smoke.jsonl
+# 3. full run: 30 questions x 2 conditions x 3 repeats per model
+python -m t2s.run --repeats 3 --out results/runs/2026-12.jsonl
+python -m t2s.report results/runs/2026-12.jsonl    # writes results/summary.md and the table above
+```
+
+A full run is 180 calls per model, around 1,000 input tokens each. An interrupted run resumes
+where it stopped. Calls that fail at the API are recorded and count as wrong.
+
+## How answers are scored
+
+- The SQL is taken from the model's ```` ```sql ```` block and run against a read-only
+  connection (`mode=ro`, `PRAGMA query_only`) with a 5-second limit.
+- The result counts as correct if it equals the gold result as a multiset of rows. Order
+  matters only where the question asks for it. Numbers match within 0.01. Extra columns
+  are tolerated when the expected columns are all present (e.g. `customer_id, name, revenue`
+  for "customer_id and revenue").
+- Temperature 0 by default. With `--repeats 3` the report also shows how often a model gives
+  the same right or wrong verdict on a question across repeats.
+
+## Layout
+
+```
+src/t2s/shopdb.py     schema, business definitions, deterministic data generator (seed 2026)
+src/t2s/questions.py  30 questions with gold SQL
+src/t2s/llm.py        Anthropic, Mistral and Gemini over HTTPS (no SDKs), plus an offline oracle
+src/t2s/evaluate.py   SQL extraction, read-only execution, result comparison
+src/t2s/run.py        the benchmark loop (resumable JSONL)
+src/t2s/report.py     summary tables
+config/models.yaml    models and prices
+```
+
+## Licence
+
+MIT

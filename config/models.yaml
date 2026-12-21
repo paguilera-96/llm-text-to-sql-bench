@@ -1,0 +1,14 @@
+# Models to compare. Model names and prices change: check the provider pages before a run
+# and write the date you checked. Prices are USD per million tokens; leave them null to
+# skip the cost column.
+#   Anthropic: https://docs.claude.com/en/docs/about-claude/models
+#   Mistral:   https://docs.mistral.ai/models  and  https://docs.mistral.ai/models/pricing
+#   Gemini:    https://ai.google.dev/gemini-api/docs/models  and  .../pricing
+prices_checked_on: null
+models:
+  - {label: claude-sonnet, provider: anthropic, model: claude-sonnet-5-5, price_in: null, price_out: null}
+  - {label: claude-haiku,  provider: anthropic, model: claude-haiku-5-5,  price_in: null, price_out: null}
+  - {label: mistral-large, provider: mistral,   model: mistral-large-latest, price_in: null, price_out: null}
+  - {label: mistral-small, provider: mistral,   model: mistral-small-latest, price_in: null, price_out: null}
+  - {label: gemini-flash,  provider: gemini,    model: gemini-3.7-flash, price_in: null, price_out: null}
+  - {label: gemini-flash-lite, provider: gemini, model: gemini-3.5-flash-lite, price_in: null, price_out: null}
