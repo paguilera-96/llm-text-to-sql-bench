@@ -37,12 +37,19 @@ wrong about the business.
 ## Results
 
 <!-- results:start -->
-Run file: `2026-12-v2.jsonl` · 180 calls · 3 repeat(s) per cell · prices checked on: not set
+Run file: `2026-12-v2.jsonl` · 180 calls · 3 repeat(s) per cell · prices checked on: 2026-12-22
 
 | Model | Condition | All 30 | Explicit (15) | Business (15) | Valid SQL | Median latency | Tokens in/out per call | Cost per 100 questions |
 |---|---|---|---|---|---|---|---|---|
-| gemini-flash-lite | schema | 53% | 100% | 7% | 97% | 2.59 s | 433 / 59 | – |
-| gemini-flash-lite | schema+definitions | 89% | 93% | 84% | 92% | 2.57 s | 651 / 125 | – |
+| gemini-flash-lite | schema | 53% | 100% | 7% | 97% | 2.59 s | 433 / 59 | $0.028 |
+| gemini-flash-lite | schema+definitions | 89% | 93% | 84% | 92% | 2.57 s | 651 / 125 | $0.051 |
+
+**Where business questions fail** (first attempt; the last column needs a run with `--repair`):
+
+| Model | Condition | Right | Ran, wrong answer | Did not run | Right after one repair |
+|---|---|---|---|---|---|
+| gemini-flash-lite | schema | 3 / 45 | 39 | 3 | – |
+| gemini-flash-lite | schema+definitions | 38 / 45 | 0 | 7 | – |
 
 **Consistency** (share of questions where all repeats agree on right/wrong):
 
@@ -50,23 +57,43 @@ Run file: `2026-12-v2.jsonl` · 180 calls · 3 repeat(s) per cell · prices chec
 - gemini-flash-lite, schema+definitions: 87%
 <!-- results:end -->
 
+### What this first run says
+
+One small model so far (Gemini 3.5 Flash-Lite), so read it as a first data point, not a ranking.
+
+- **Without the definitions, 7 % of business answers are right**, although 42 of the 45 queries ran.
+  Valid SQL says very little about whether the number is correct.
+- **With the definitions, every business query that ran was right (38 of 38).** The 7 misses are all
+  queries that did not run: 5 syntax errors and 2 ambiguous column names. For this model, what is left to fix is
+  the SQL, not the business meaning.
+- **Definitions are not free.** They add about 220 input tokens per call, and one explicit question
+  (`q14`, busiest month *of 2025*) went from right to wrong in all three repeats because the
+  model dropped the year filter.
+
+Limits: 15 business questions, one schema, and three repeats that are not independent, so a
+difference of a few points between models means nothing here.
+
 ## Run it
 
 ```bash
 pip install -e ".[dev]"
 pytest -q                                   # offline: evaluator, gold queries, resume logic
 
-export ANTHROPIC_API_KEY=...  MISTRAL_API_KEY=...  GEMINI_API_KEY=...
+export GEMINI_API_KEY=...                   # free tier; Claude and Mistral are optional and paid
 # 1. check model names and prices in config/models.yaml (they change often)
 # 2. smoke test: 2 questions, 1 model
-python -m t2s.run --models claude-haiku --only q01 q16 --out results/runs/smoke.jsonl
+python -m t2s.run --models gemini-flash-lite --only q01 q16 --out results/runs/smoke.jsonl
 # 3. full run: 30 questions x 2 conditions x 3 repeats per model
-python -m t2s.run --repeats 3 --out results/runs/2026-12.jsonl
+python -m t2s.run --repeats 3 --repair --out results/runs/2026-12.jsonl
 python -m t2s.report results/runs/2026-12.jsonl    # writes results/summary.md and the table above
 ```
 
-A full run is 180 calls per model, around 1,000 input tokens each. An interrupted run resumes
-where it stopped. Calls that fail at the API are recorded and count as wrong.
+A full run is 180 calls per model, around 550 input tokens each. An interrupted run resumes
+where it stopped and tries again the calls that failed at the API. Three API errors in a row stop
+the run. A call that still has no answer in the final file counts as wrong.
+
+`--repair` sends a query that does not run back to the model once, with the database error and
+nothing else. The first attempt is kept, so the main table never includes repaired answers.
 
 ## How answers are scored
 
@@ -76,7 +103,7 @@ where it stopped. Calls that fail at the API are recorded and count as wrong.
   matters only where the question asks for it. Numbers match within 0.01. Extra columns
   are tolerated when the expected columns are all present (e.g. `customer_id, name, revenue`
   for "customer_id and revenue").
-- Temperature 0 by default. With `--repeats 3` the report also shows how often a model gives
+- Temperature 0, except for models that do not accept it (`temperature: null` in the config). With `--repeats 3` the report also shows how often a model gives
   the same right or wrong verdict on a question across repeats.
 
 ## Layout

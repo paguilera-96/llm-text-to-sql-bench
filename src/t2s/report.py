@@ -16,7 +16,11 @@ import yaml
 
 
 def summarise(path: str, config: str = "config/models.yaml") -> str:
-    recs = [json.loads(line) for line in open(path, encoding="utf-8")]
+    cells = {}
+    for line in open(path, encoding="utf-8"):
+        r = json.loads(line)
+        cells[(r["label"], r["condition"], r["qid"], r["repeat"])] = r  # a resumed cell replaces its failed call
+    recs = list(cells.values())
     cfg = yaml.safe_load(open(config, encoding="utf-8"))
     price = {m["label"]: (m.get("price_in"), m.get("price_out")) for m in cfg["models"]}
     groups = defaultdict(list)
@@ -48,6 +52,18 @@ def summarise(path: str, config: str = "config/models.yaml") -> str:
     errs = sum("error" in r for r in recs)
     if errs:
         lines += ["", f"{errs} calls failed at the API and count as wrong."]
+    lines += ["", "**Where business questions fail** (first attempt; the last column needs a run with `--repair`):", "",
+              "| Model | Condition | Right | Ran, wrong answer | Did not run | Right after one repair |",
+              "|---|---|---|---|---|---|"]
+    for lab in labels:
+        for cond in ("schema", "schema+definitions"):
+            rs = [r for r in groups.get((lab, cond), []) if r["definitions"] and "error" not in r]
+            if not rs:
+                continue
+            right, invalid = sum(r["correct"] for r in rs), sum(not r["valid_sql"] for r in rs)
+            fixed = (f"{sum(r['correct_final'] for r in rs)} / {len(rs)}"
+                     if all("correct_final" in r for r in rs) else "–")
+            lines.append(f"| {lab} | {cond} | {right} / {len(rs)} | {len(rs) - right - invalid} | {invalid} | {fixed} |")
     if reps > 1:
         lines += ["", "**Consistency** (share of questions where all repeats agree on right/wrong):", ""]
         for lab in labels:

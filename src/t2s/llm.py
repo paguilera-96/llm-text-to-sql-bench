@@ -54,7 +54,7 @@ def _key(var: str) -> str:
 
 
 def complete(provider: str, model: str, system: str, user: str, temperature: float | None = 0.0,
-             max_tokens: int = 1024, oracle_answer: str | None = None) -> Completion:
+             max_tokens: int = 8192, oracle_answer: str | None = None) -> Completion:
     t0 = time.perf_counter()
     if provider == "oracle":
         return Completion(oracle_answer or "", 0, 0, 0.0)

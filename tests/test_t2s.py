@@ -93,3 +93,73 @@ def test_timeout_is_retried_then_recorded_not_crashing(tmp_path, db, monkeypatch
     rec = json.loads(open(out, encoding="utf-8").readline())
     assert len(calls) == 5
     assert rec["correct"] is False and "ReadTimeout" in rec["error"]
+
+
+def fake_model(monkeypatch, replies):
+    """Replace the API with a fixed list of replies; returns the prompts and temperatures it was sent."""
+    from t2s import run as runner
+    from t2s.llm import Completion
+
+    seen = []
+
+    def complete(provider, model, system, user, temperature=0.0, **k):
+        seen.append((user, temperature))
+        reply = replies[min(len(seen), len(replies)) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        return Completion(reply, 10, 5, 0.1)
+
+    monkeypatch.setattr(runner, "complete", complete)
+    return seen
+
+
+M = {"label": "x", "provider": "fake", "model": "x"}
+
+
+def test_repair_keeps_the_first_verdict_and_sends_only_the_error(tmp_path, db, monkeypatch):
+    seen = fake_model(monkeypatch, ["SELECT COUNT(* FROM products", Q["q01"].gold])
+    out = tmp_path / "r.jsonl"
+    run([M], str(out), only=["q01"], conditions=["schema"], db=db, repair=True)
+    rec = json.loads(open(out).readline())
+    assert rec["correct"] is False and rec["valid_sql"] is False      # first attempt stays as it was
+    assert rec["repaired"] and rec["correct_final"]
+    assert len(seen) == 2 and rec["sql_error"] in seen[1][0]
+
+
+def test_a_query_that_runs_is_never_repaired_even_if_wrong(tmp_path, db, monkeypatch):
+    seen = fake_model(monkeypatch, ["SELECT -1"])
+    out = tmp_path / "w.jsonl"
+    run([M], str(out), only=["q01"], conditions=["schema"], db=db, repair=True)
+    rec = json.loads(open(out).readline())
+    assert len(seen) == 1 and rec["correct_final"] is False and rec["repaired"] is False
+
+
+def test_model_can_leave_temperature_out(tmp_path, db, monkeypatch):
+    seen = fake_model(monkeypatch, [Q["q01"].gold])
+    run([M | {"temperature": None}, M | {"label": "y"}], str(tmp_path / "t.jsonl"), only=["q01"],
+        conditions=["schema"], db=db)
+    assert [t for _, t in seen] == [None, 0.0]
+
+
+def test_run_stops_after_repeated_api_errors_and_resume_retries_them(tmp_path, db, monkeypatch):
+    from t2s.llm import LLMError
+    from t2s.report import summarise
+
+    out = tmp_path / "s.jsonl"
+    seen = fake_model(monkeypatch, [LLMError("429: quota")])
+    with pytest.raises(SystemExit):
+        run([M], str(out), conditions=["schema"], db=db)
+    assert len(seen) == 3
+    fake_model(monkeypatch, ["SELECT -1"])
+    assert run([M], str(out), conditions=["schema"], db=db) == 30     # the 3 failed cells are tried again
+    assert " 30 calls " in summarise(str(out))                        # and counted once
+
+
+def test_paid_models_only_run_when_named():
+    import yaml
+
+    from t2s.run import select_models
+
+    models = yaml.safe_load(open("config/models.yaml", encoding="utf-8"))["models"]
+    assert {m["provider"] for m in select_models(models, None)} == {"gemini"}
+    assert [m["label"] for m in select_models(models, ["claude-haiku"])] == ["claude-haiku"]
