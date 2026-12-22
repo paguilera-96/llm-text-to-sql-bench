@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .shopdb import DEFINITIONS, SCHEMA
+from .shopdb import DEFINITIONS, SCHEMA, VIEWS
 
 SYSTEM = ("You translate questions into a single SQLite query. Reply with the query only, inside one "
           "```sql code block, no explanation.")
@@ -8,8 +8,11 @@ SYSTEM = ("You translate questions into a single SQLite query. Reply with the qu
 
 def user_prompt(question: str, condition: str) -> str:
     parts = [f"Database schema (SQLite):\n{SCHEMA.strip()}"]
-    if condition == "schema+definitions":
+    if condition != "schema":
         parts.append(DEFINITIONS.strip())
+    if condition == "schema+definitions+views":
+        parts.append("Views that already apply these definitions. Use them when the question asks for official "
+                     f"figures, and the raw tables otherwise:\n{VIEWS.strip()}")
     parts.append(f"Question: {question}")
     return "\n\n".join(parts)
 

@@ -60,7 +60,7 @@ def test_naive_business_answers_are_marked_wrong(db):
 
 def test_oracle_scores_100(tmp_path, db):
     out = tmp_path / "o.jsonl"
-    assert run([{"label": "o", "provider": "oracle", "model": "-"}], str(out), db=db) == 60
+    assert run([{"label": "o", "provider": "oracle", "model": "-"}], str(out), db=db) == 90
     recs = [json.loads(line) for line in open(out)]
     assert all(r["correct"] for r in recs)
     assert run([{"label": "o", "provider": "oracle", "model": "-"}], str(out), db=db) == 0   # resume skips done
@@ -163,3 +163,27 @@ def test_paid_models_only_run_when_named():
     models = yaml.safe_load(open("config/models.yaml", encoding="utf-8"))["models"]
     assert {m["provider"] for m in select_models(models, None)} == {"gemini"}
     assert [m["label"] for m in select_models(models, ["claude-haiku"])] == ["claude-haiku"]
+
+
+def test_views_match_the_official_definitions(db):
+    y25 = "order_date BETWEEN '2025-01-01' AND '2025-12-31'"
+    through_views = {
+        "q16": f"SELECT ROUND(SUM(revenue_chf), 2) FROM sales_lines WHERE {y25}",
+        "q17": f"SELECT COUNT(*) FROM counted_orders WHERE {y25}",
+        "q20": f"SELECT ROUND(SUM(revenue_chf) / COUNT(DISTINCT order_id), 2) FROM sales_lines WHERE {y25}",
+        "q21": "SELECT SUM(units_sold) FROM sales_lines WHERE product = 'Espresso beans 1kg'",
+        "q25": "SELECT category, ROUND(100.0 * SUM(units_returned) / SUM(units_ordered), 1) p FROM sales_lines "
+               "GROUP BY category ORDER BY p DESC",
+        "q26": "SELECT customer_id, ROUND(SUM(revenue_chf), 2) r FROM sales_lines GROUP BY 1 ORDER BY 2 DESC LIMIT 5",
+        "q27": f"SELECT ROUND(SUM(revenue_chf), 2) FROM sales_lines WHERE currency = 'EUR' AND {y25}",
+    }
+    for qid, sql in through_views.items():
+        res, err = run_readonly(db, sql)
+        assert err is None and same_result(res, gold(db, qid), Q[qid].ordered), (qid, err)
+
+
+def test_only_the_views_condition_mentions_the_views():
+    from t2s.prompts import user_prompt
+
+    assert [("sales_lines" in user_prompt("q", c)) for c in ("schema", "schema+definitions", "schema+definitions+views")
+            ] == [False, False, True]

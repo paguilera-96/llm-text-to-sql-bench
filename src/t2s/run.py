@@ -26,12 +26,12 @@ from .prompts import SYSTEM, repair_prompt, user_prompt
 from .questions import QUESTIONS
 from .shopdb import build
 
-CONDITIONS = ["schema", "schema+definitions"]
+CONDITIONS = ["schema", "schema+definitions", "schema+definitions+views"]
 MAX_API_ERRORS = 3
 
 
 def database(path: str | None = None) -> str:
-    path = path or os.path.join(tempfile.gettempdir(), "t2s_shop_2026.db")
+    path = path or os.path.join(tempfile.gettempdir(), "t2s_shop_2026_views.db")
     if not os.path.exists(path):
         build(path).close()
     return path
@@ -82,7 +82,7 @@ def run(models: list[dict], out: str, repeats: int = 1, conditions: list[str] = 
                         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                         f.flush()
                         n += 1
-                        print(f"{m['label']:<18} {cond:<19} {q.id} r{rep} "
+                        print(f"{m['label']:<18} {cond:<25} {q.id} r{rep} "
                               f"{'ok ' if rec['correct'] else 'BAD'} {rec.get('error') or rec.get('sql_error') or ''}"[:160])
                         if failed_in_a_row >= MAX_API_ERRORS:
                             raise SystemExit(f"Stopped: {failed_in_a_row} API errors in a row. Last one: "
@@ -119,13 +119,14 @@ def main() -> None:
     ap.add_argument("--out", default="results/runs/run.jsonl")
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--models", nargs="*", help="labels to run (default: all not marked optional)")
+    ap.add_argument("--conditions", nargs="*", choices=CONDITIONS, default=CONDITIONS)
     ap.add_argument("--only", nargs="*", help="question ids, for a quick smoke test")
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--repair", action="store_true", help="send a query that fails to run back once, with the error")
     a = ap.parse_args()
     cfg = yaml.safe_load(open(a.config, encoding="utf-8"))
     models = select_models(cfg["models"], a.models)
-    print(f"{run(models, a.out, a.repeats, only=a.only, temperature=a.temperature, repair=a.repair)} calls written to {a.out}")
+    print(f"{run(models, a.out, a.repeats, a.conditions, only=a.only, temperature=a.temperature, repair=a.repair)} calls written to {a.out}")
 
 
 if __name__ == "__main__":

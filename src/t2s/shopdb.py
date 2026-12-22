@@ -68,6 +68,28 @@ Business definitions (these are the official ones used in company reports):
   order_date between 2025-01-01 and 2025-12-31.
 """
 
+# The definitions above, applied once in the database instead of in every query.
+VIEWS = """
+CREATE VIEW counted_orders AS          -- one row per official order: not cancelled, no test accounts
+SELECT o.order_id, o.customer_id, c.country, o.order_date, o.currency
+FROM orders o JOIN customers c ON c.customer_id = o.customer_id
+WHERE o.status <> 'cancelled' AND c.is_test = 0;
+
+CREATE VIEW sales_lines AS             -- one row per product in an official order, net of returns
+SELECT o.order_id, o.customer_id, o.country, o.order_date, o.currency,
+       p.product_id, p.name AS product, p.category,
+       oi.quantity AS units_ordered,
+       COALESCE(r.quantity, 0) AS units_returned,
+       oi.quantity - COALESCE(r.quantity, 0) AS units_sold,
+       (oi.quantity - COALESCE(r.quantity, 0)) * oi.unit_price_cents * fx.to_chf / 100.0 AS revenue_chf
+FROM counted_orders o
+JOIN order_items oi ON oi.order_id = o.order_id
+JOIN products p ON p.product_id = oi.product_id
+JOIN fx_rates fx ON fx.currency = o.currency
+LEFT JOIN (SELECT order_id, product_id, SUM(quantity) AS quantity FROM returns GROUP BY order_id, product_id) r
+  ON r.order_id = oi.order_id AND r.product_id = oi.product_id;
+"""
+
 PRODUCTS = [
     ("Espresso beans 1kg", "coffee", 3200), ("Filter beans 500g", "coffee", 1650),
     ("Decaf beans 500g", "coffee", 1700), ("Single-origin Ethiopia 250g", "coffee", 1400),
@@ -85,7 +107,7 @@ LAST = ["Meier", "Rossi", "Dubois", "Schmid", "Bianchi", "Martin", "Keller", "Mo
 def build(path: str = ":memory:", seed: int = 2026) -> sqlite3.Connection:
     rng = random.Random(seed)
     con = sqlite3.connect(path)
-    con.executescript(SCHEMA)
+    con.executescript(SCHEMA + VIEWS)
     con.executemany("INSERT INTO fx_rates VALUES (?,?)", [("CHF", 1.0), ("EUR", 0.94)])
     con.executemany("INSERT INTO products (name, category, list_price_cents) VALUES (?,?,?)", PRODUCTS)
     countries = ["CH"] * 5 + ["FR"] * 2 + ["DE"] * 2 + ["IT"]

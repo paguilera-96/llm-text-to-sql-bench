@@ -5,11 +5,13 @@ layer of **business definitions** change the answer?
 
 Each model gets 30 questions about a small online-shop database. Every generated query is
 **executed** (read-only) and its result compared with the result of a gold query, not with
-the SQL text. Each question runs in two conditions:
+the SQL text. Each question runs in three conditions:
 
 - **schema**: the model sees only the `CREATE TABLE` statements;
 - **schema+definitions**: the model also sees the company's definitions. Revenue is net of
-  cancellations and returns and converted to CHF, test accounts are excluded, and so on.
+  cancellations and returns and converted to CHF, test accounts are excluded, and so on;
+- **schema+definitions+views**: the model also gets two database views (`counted_orders`, `sales_lines`)
+  that already apply those definitions, so it no longer has to rebuild them in every query.
 
 The questions come in two kinds. 15 are **explicit** (*"How many rows in orders have status
 'cancelled'?"*). 15 are **business** questions whose correct answer depends on the
@@ -70,6 +72,8 @@ One small model so far (Gemini 3.5 Flash-Lite), so read it as a first data point
   (`q14`, busiest month *of 2025*) went from right to wrong in all three repeats because the
   model dropped the year filter.
 
+The `--repair` step and the views condition were added after this run and have no results yet.
+
 Limits: 15 business questions, one schema, and three repeats that are not independent, so a
 difference of a few points between models means nothing here.
 
@@ -83,12 +87,12 @@ export GEMINI_API_KEY=...                   # free tier; Claude and Mistral are 
 # 1. check model names and prices in config/models.yaml (they change often)
 # 2. smoke test: 2 questions, 1 model
 python -m t2s.run --models gemini-flash-lite --only q01 q16 --out results/runs/smoke.jsonl
-# 3. full run: 30 questions x 2 conditions x 3 repeats per model
+# 3. full run: 30 questions x 3 conditions x 3 repeats per model
 python -m t2s.run --repeats 3 --repair --out results/runs/2026-12.jsonl
 python -m t2s.report results/runs/2026-12.jsonl    # writes results/summary.md and the table above
 ```
 
-A full run is 180 calls per model, around 550 input tokens each. An interrupted run resumes
+A full run is 270 calls per model (30 questions x 3 conditions x 3 repeats). `--conditions` runs a subset. An interrupted run resumes
 where it stopped and tries again the calls that failed at the API. Three API errors in a row stop
 the run. A call that still has no answer in the final file counts as wrong.
 

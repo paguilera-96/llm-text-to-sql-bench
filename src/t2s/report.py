@@ -14,6 +14,8 @@ from pathlib import Path
 
 import yaml
 
+from .run import CONDITIONS
+
 
 def summarise(path: str, config: str = "config/models.yaml") -> str:
     cells = {}
@@ -35,7 +37,7 @@ def summarise(path: str, config: str = "config/models.yaml") -> str:
              "Tokens in/out per call | Cost per 100 questions |",
              "|---|---|---|---|---|---|---|---|---|"]
     for lab in labels:
-        for cond in ("schema", "schema+definitions"):
+        for cond in CONDITIONS:
             rs = groups.get((lab, cond))
             if not rs:
                 continue
@@ -56,7 +58,7 @@ def summarise(path: str, config: str = "config/models.yaml") -> str:
               "| Model | Condition | Right | Ran, wrong answer | Did not run | Right after one repair |",
               "|---|---|---|---|---|---|"]
     for lab in labels:
-        for cond in ("schema", "schema+definitions"):
+        for cond in CONDITIONS:
             rs = [r for r in groups.get((lab, cond), []) if r["definitions"] and "error" not in r]
             if not rs:
                 continue
@@ -67,7 +69,7 @@ def summarise(path: str, config: str = "config/models.yaml") -> str:
     if reps > 1:
         lines += ["", "**Consistency** (share of questions where all repeats agree on right/wrong):", ""]
         for lab in labels:
-            for cond in ("schema", "schema+definitions"):
+            for cond in CONDITIONS:
                 by_q = defaultdict(set)
                 for r in groups.get((lab, cond), []):
                     by_q[r["qid"]].add(r["correct"])
